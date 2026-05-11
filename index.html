@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>オセロ</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f0f0;
+            margin-top: 50px;
+        }
+        #info {
+            font-size: 20px;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 50px);
+            grid-template-rows: repeat(8, 50px);
+            gap: 2px;
+            background-color: #333;
+            border: 4px solid #333;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+        }
+        .cell {
+            background-color: #228b22; /* 盤面の緑色 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+        .cell:hover {
+            background-color: #2ea82e;
+        }
+        .disc {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.5);
+        }
+        .black {
+            background-color: #111;
+        }
+        .white {
+            background-color: #eee;
+        }
+        #reset {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        #reset:hover {
+            background-color: #0056b3;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info">
+        <span id="turn">黒</span>の番です | 黒: <span id="black-score">2</span> - 白: <span id="white-score">2</span>
+    </div>
+
+    <div id="board"></div>
+
+    <button id="reset">リセット</button>
+
+    <script>
+        const ROWS = 8;
+        const COLS = 8;
+        const BLACK = 1;
+        const WHITE = 2;
+        const EMPTY = 0;
+
+        let board = [];
+        let currentPlayer = BLACK;
+
+        const boardElement = document.getElementById('board');
+        const turnElement = document.getElementById('turn');
+        const blackScoreElement = document.getElementById('black-score');
+        const whiteScoreElement = document.getElementById('white-score');
+        const resetButton = document.getElementById('reset');
+
+        // 方向ベクトル（8方向: 上下左右、斜め）
+        const directions = [
+            [-1, -1], [-1, 0], [-1, 1],
+            [ 0, -1],          [ 0, 1],
+            [ 1, -1], [ 1, 0], [ 1, 1]
+        ];
+
+        // ゲームの初期化
+        function initGame() {
+            board = Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
+            
+            // 初期配置
+            board[3][3] = WHITE;
+            board[3][4] = BLACK;
+            board[4][3] = BLACK;
+            board[4][4] = WHITE;
+            
+            currentPlayer = BLACK;
+            updateUI();
+        }
+
+        // 盤面の描画
+        function drawBoard() {
+            boardElement.innerHTML = '';
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    cell.addEventListener('click', () => handleCellClick(r, c));
+
+                    if (board[r][c] !== EMPTY) {
+                        const disc = document.createElement('div');
+                        disc.className = `disc ${board[r][c] === BLACK ? 'black' : 'white'}`;
+                        cell.appendChild(disc);
+                    }
+                    boardElement.appendChild(cell);
+                }
+            }
+        }
+
+        // クリック処理
+        function handleCellClick(r, c) {
+            const flips = getFlippableDiscs(r, c, currentPlayer);
+            if (flips.length > 0) {
+                // 石を置く
+                board[r][c] = currentPlayer;
+                // 石を裏返す
+                flips.forEach(pos => {
+                    board[pos.r][pos.c] = currentPlayer;
+                });
+                
+                // ターン交代
+                currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+                updateUI();
+                checkPassOrEnd();
+            }
+        }
+
+        // ひっくり返せる石のリストを取得
+        function getFlippableDiscs(row, col, player) {
+            if (board[row][col] !== EMPTY) return [];
+
+            const opponent = player === BLACK ? WHITE : BLACK;
+            const flips = [];
+
+            for (const [dr, dc] of directions) {
+                let r = row + dr;
+                let c = col + dc;
+                const currentFlips = [];
+
+                // 相手の石が続く限り進む
+                while (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r][c] === opponent) {
+                    currentFlips.push({ r, c });
+                    r += dr;
+                    c += dc;
+                }
+
+                // その先に自分の石があればひっくり返せる
+                if (r >= 0 && r < ROWS && c >= 0 && c < COLS && board[r][c] === player && currentFlips.length > 0) {
+                    flips.push(...currentFlips);
+                }
+            }
+            return flips;
+        }
+
+        // 有効な手があるか確認
+        function hasValidMove(player) {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (getFlippableDiscs(r, c, player).length > 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // パス判定・終了判定
+        function checkPassOrEnd() {
+            if (!hasValidMove(currentPlayer)) {
+                const nextPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+                if (!hasValidMove(nextPlayer)) {
+                    // どちらも置けない場合はゲーム終了
+                    setTimeout(showResult, 100);
+                } else {
+                    // パスして相手の番へ
+                    alert(`${currentPlayer === BLACK ? '黒' : '白'}は置ける場所がありません。パスします。`);
+                    currentPlayer = nextPlayer;
+                    updateUI();
+                }
+            }
+        }
+
+        // スコアの計算と画面の更新
+        function updateUI() {
+            drawBoard();
+            
+            let blackCount = 0;
+            let whiteCount = 0;
+            
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (board[r][c] === BLACK) blackCount++;
+                    else if (board[r][c] === WHITE) whiteCount++;
+                }
+            }
+
+            blackScoreElement.textContent = blackCount;
+            whiteScoreElement.textContent = whiteCount;
+            turnElement.textContent = currentPlayer === BLACK ? '黒' : '白';
+            turnElement.style.color = currentPlayer === BLACK ? 'black' : 'gray';
+        }
+
+        // 結果の表示
+        function showResult() {
+            const blackScore = parseInt(blackScoreElement.textContent);
+            const whiteScore = parseInt(whiteScoreElement.textContent);
+            
+            let message = `ゲーム終了！\n黒: ${blackScore} - 白: ${whiteScore}\n\n`;
+            if (blackScore > whiteScore) message += "黒の勝ちです！";
+            else if (whiteScore > blackScore) message += "白の勝ちです！";
+            else message += "引き分けです！";
+            
+            alert(message);
+        }
+
+        resetButton.addEventListener('click', initGame);
+
+        // ゲーム開始
+        initGame();
+    </script>
+</body>
+</html>
